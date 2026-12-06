@@ -15,7 +15,7 @@ import tempfile
 import time
 import zipfile
 
-EXECUTABLES = {"rb1", "rb1.sh", "rb1-medir.sh"}
+EXECUTABLES = {"rb1", "rb1-launcher", "rb1.sh", "rb1-medir.sh"}
 STRIP = {"rb1", "librexruntime.so", "librexgpu-xenos-rb1.so"}
 EXCLUDED_DIRS = {"logs"}
 EXCLUDED_SUFFIXES = (".d3d12.xpso", ".log", ".csv")

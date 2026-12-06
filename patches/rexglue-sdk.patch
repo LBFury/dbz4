@@ -787,10 +787,10 @@ index d03a3d6..37f8623 100644
  }  // namespace rex::input::xinput
 diff --git a/include/rex/kernel/xam/online.h b/include/rex/kernel/xam/online.h
 new file mode 100644
-index 0000000..3d88484
+index 0000000..c70c675
 --- /dev/null
 +++ b/include/rex/kernel/xam/online.h
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,150 @@
 +#pragma once
 +
 +#include <cstdint>
@@ -867,6 +867,10 @@ index 0000000..3d88484
 +bool SendDatagram(uint64_t to, const void* data, size_t size);
 +using DatagramHandler = std::function<void(uint64_t from, const uint8_t* data, size_t size)>;
 +void SetDatagramHandler(DatagramHandler handler);
++// Gets the connection to a player ready before the game talks to it. The service makes it with the
++// first datagram, and through its relays that can take more than a second, longer than some games
++// wait for the first answer. The handler doesn't get what this sends.
++void Connect(uint64_t account_id);
 +
 +// The lobby that the player asked to join from the overlay of the service (an invite accepted, or
 +// joining a friend). The handler runs on a thread of the online service.
@@ -1241,6 +1245,19 @@ index a1b4443..3c52e9b 100644
  
    X_STATUS Initialize(AddressFamily af, Type type, Protocol proto);
    X_STATUS Close();
+diff --git a/include/rex/ui/d3d12/d3d12_api.h b/include/rex/ui/d3d12/d3d12_api.h
+index d0e7252..788a407 100644
+--- a/include/rex/ui/d3d12/d3d12_api.h
++++ b/include/rex/ui/d3d12/d3d12_api.h
+@@ -25,7 +25,7 @@
+ #include <d3d12.h>
+ #include <d3d12sdklayers.h>
+ #include <d3dcompiler.h>
+-#include <dxgi1_5.h>
++#include <dxgi1_6.h>
+ #include <dxgidebug.h>
+ // For Microsoft::WRL::ComPtr.
+ #include <wrl/client.h>
 diff --git a/include/rex/ui/d3d12/d3d12_presenter.h b/include/rex/ui/d3d12/d3d12_presenter.h
 index 83d09f7..cbb4c48 100644
 --- a/include/rex/ui/d3d12/d3d12_presenter.h
@@ -7382,10 +7399,10 @@ index 984b97d..d6f988a 100644
 +# Headers of the Steamworks SDK (steam/*.h), for the online play of online.cpp.
 +target_include_directories(rexruntime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/xam")
 diff --git a/src/kernel/xam/apps/xgi_app.cpp b/src/kernel/xam/apps/xgi_app.cpp
-index 2b222da..5da3708 100644
+index 2b222da..95c27e6 100644
 --- a/src/kernel/xam/apps/xgi_app.cpp
 +++ b/src/kernel/xam/apps/xgi_app.cpp
-@@ -10,7 +10,22 @@
+@@ -10,7 +10,23 @@
   */
  
  #include <rex/kernel/xam/apps/xgi_app.h>
@@ -7402,13 +7419,14 @@ index 2b222da..5da3708 100644
 +#include <rex/kernel/xam/online.h>
 +#include <rex/kernel/xam/stats.h>
  #include <rex/logging.h>
++#include <rex/string.h>
 +#include <fmt/format.h>
 +#include <rex/system/xio.h>
 +#include <rex/system/xthread.h>
  #include <rex/thread.h>
  
  namespace rex {
-@@ -21,7 +36,553 @@ using namespace rex::system::xam;
+@@ -21,7 +37,589 @@ using namespace rex::system::xam;
  namespace apps {
  using namespace rex::system;
  
@@ -7433,6 +7451,8 @@ index 2b222da..5da3708 100644
 +constexpr uint32_t kSearchResultSize = 92;
 +constexpr uint32_t kPropertySize = 24;
 +constexpr uint32_t kContextSize = 8;
++// X_PROPERTY_GAMER_HOSTNAME: Xbox LIVE adds it to the sessions, and lists of sessions show it.
++constexpr uint32_t kPropertyHostName = 0x40008109;
 +
 +constexpr uint32_t kNotificationInviteAccepted = 0x02000002;  // XN_LIVE_INVITE_ACCEPTED
 +
@@ -7501,6 +7521,27 @@ index 2b222da..5da3708 100644
 +    data.push_back(uint8_t(std::strtoul(text.substr(i, 2).c_str(), nullptr, 16)));
 +  }
 +  return data;
++}
++
++// The name of the player as a string property: UTF-16 big endian with the terminator, as the
++// gamertag (up to 15 characters, the ones out of Latin-1 as '?').
++std::string HostNameProperty() {
++  std::u16string name;
++  for (char16_t c : rex::string::to_utf16(online::GetName())) {
++    if (c >= 0xD800 && c < 0xDC00) {
++      continue;  // The low surrogate after it becomes the '?'.
++    }
++    name += c >= 0x20 && c <= 0xFF && c != 0x7F ? c : u'?';
++  }
++  name.resize(std::min<size_t>(name.size(), 15));
++  std::vector<uint8_t> bytes;
++  for (char16_t c : name) {
++    bytes.push_back(uint8_t(c >> 8));
++    bytes.push_back(uint8_t(c));
++  }
++  bytes.push_back(0);
++  bytes.push_back(0);
++  return Hex(bytes.data(), bytes.size());
 +}
 +
 +uint64_t ParseHex(const std::string& text) {
@@ -7631,6 +7672,7 @@ index 2b222da..5da3708 100644
 +          data["p" + Hex32(id)] = Hex(value.data(), value.size());
 +        }
 +      }
++      data.emplace("p" + Hex32(kPropertyHostName), HostNameProperty());
 +      const online::LobbyType type =
 +          public_slots && (flags & kUsesMatchmaking) ? online::LobbyType::kPublic
 +          : (flags & kUsesPresence) && !(flags & kJoinViaPresenceDisabled)
@@ -7651,6 +7693,7 @@ index 2b222da..5da3708 100644
 +    session.id = LoadBe64(session.info);
 +    session.host_account = online::AccountFromXnAddr(session.info + 8);
 +    if (online_session) {
++      online::Connect(session.host_account);
 +      session.lobby = online::GetSessionLobby(session.id);
 +      uint64_t invite_lobby;
 +      {
@@ -7666,6 +7709,16 @@ index 2b222da..5da3708 100644
 +        return X_E_FAIL;
 +      }
 +      online::SetInviteLobby(session.lobby);
++      // What the host published, for the logs of joins that go wrong.
++      if (const std::optional<online::Lobby> lobby = online::GetLobby(session.lobby)) {
++        std::string summary;
++        for (const auto& [key, value] : lobby->data) {
++          summary += " " + key + "=" +
++                     (value.size() <= 20 ? value : value.substr(0, 16) + "...(" +
++                                                       std::to_string(value.size()) + ")");
++        }
++        REXKRNL_INFO("XSessionCreate: lobby of {:016X}:{}", lobby->owner, summary);
++      }
 +    }
 +  }
 +  if (info && session.host) {
@@ -7937,6 +7990,7 @@ index 2b222da..5da3708 100644
 +  online::AcceptedInvite invite;
 +  WriteSessionInfo(lobby->data, invite.session_info);
 +  const uint64_t host = ParseHex(Value(lobby->data, "host"));
++  online::Connect(host);
 +  invite.inviter_xuid = online::XuidFromAccount(friend_account ? friend_account : host);
 +  online::SetSessionLobby(LoadBe64(invite.session_info), lobby_id);
 +  online::SetAcceptedInvite(invite);
@@ -7963,7 +8017,7 @@ index 2b222da..5da3708 100644
  
  // http://mb.mirage.org/bugzilla/xliveless/main.c
  
-@@ -42,6 +603,10 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -42,6 +640,10 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t context_value = memory::load_and_swap<uint32_t>(buffer + 20);
        REXKRNL_DEBUG("XGIUserSetContextEx({:08X}, {:08X}, {:08X})", user_index, context_id,
                      context_value);
@@ -7974,7 +8028,7 @@ index 2b222da..5da3708 100644
        return X_E_SUCCESS;
      }
      case 0x000B0007: {
-@@ -51,6 +616,11 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -51,6 +653,11 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t value_ptr = memory::load_and_swap<uint32_t>(buffer + 24);
        REXKRNL_DEBUG("XGIUserSetPropertyEx({:08X}, {:08X}, {}, {:08X})", user_index, property_id,
                      value_size, value_ptr);
@@ -7986,7 +8040,7 @@ index 2b222da..5da3708 100644
        return X_E_SUCCESS;
      }
      case 0x000B0008: {
-@@ -113,7 +683,11 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -113,7 +720,11 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
            "{:08X})",
            session_ptr, flags, num_slots_public, num_slots_private, user_xuid, session_info_ptr,
            nonce_ptr);
@@ -7999,7 +8053,7 @@ index 2b222da..5da3708 100644
      }
      case 0x000B0011: {
        assert_true(!buffer_length || buffer_length == 16);
-@@ -123,21 +697,49 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -123,21 +734,50 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint64_t session_nonce = memory::load_and_swap<uint64_t>(buffer + 8);
  
        REXKRNL_DEBUG("XGISessionDelete({:08X}, {:08X}, {:016X})", obj_ptr, flags, session_nonce);
@@ -8050,14 +8104,15 @@ index 2b222da..5da3708 100644
 +              memory::load_and_swap<uint32_t>(memory_->TranslateVirtual(private_slots_array + i * 4));
 +          session.members.emplace_back(xuid, in_private);
 +        }
-+        REXKRNL_INFO("XSession{}: {:016X} ({} members)", join ? "Join" : "Leave", xuid,
++        REXKRNL_INFO("XSession{}{}: {:016X} ({} members)", join ? "Join" : "Leave",
++                     is_local ? "Local" : "Remote", xuid,
 +                     session.members.size());
 +      }
 +      UpdateLobby(session);
        return X_E_SUCCESS;
      }
      case 0x000B0014: {
-@@ -147,8 +749,12 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -147,8 +787,12 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t flags = memory::load_and_swap<uint32_t>(buffer + 4);
        uint64_t session_nonce = memory::load_and_swap<uint64_t>(buffer + 8);
  
@@ -8072,7 +8127,7 @@ index 2b222da..5da3708 100644
        return X_STATUS_SUCCESS;
      }
      case 0x000B0015: {
-@@ -159,12 +765,17 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -159,12 +803,17 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t flags = memory::load_and_swap<uint32_t>(buffer + 4);
        uint64_t session_nonce = memory::load_and_swap<uint64_t>(buffer + 8);
  
@@ -8094,7 +8149,7 @@ index 2b222da..5da3708 100644
  
        uint32_t proc_index = memory::load_and_swap<uint32_t>(buffer + 0);
        uint32_t user_index = memory::load_and_swap<uint32_t>(buffer + 4);
-@@ -179,7 +790,11 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -179,7 +828,11 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        REXKRNL_DEBUG("XSessionSearch({}, {}, {}, {}, {}, {:08X}, {:08X}, {}, {:08X})", proc_index,
                      user_index, num_results, num_props, num_ctx, props_ptr, ctx_ptr,
                      results_buffer_size, search_results_ptr);
@@ -8107,7 +8162,7 @@ index 2b222da..5da3708 100644
      }
      case 0x000B0018: {
        assert_true(!buffer_length || buffer_length == 16);
-@@ -187,33 +802,18 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -187,33 +840,18 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t obj_ptr = memory::load_and_swap<uint32_t>(buffer + 0);
        uint32_t flags = memory::load_and_swap<uint32_t>(buffer + 4);
        uint32_t maxPublicSlots = memory::load_and_swap<uint32_t>(buffer + 8);
@@ -8153,17 +8208,17 @@ index 2b222da..5da3708 100644
        return X_E_SUCCESS;
      }
      case 0x000B001D: {
-@@ -222,14 +822,13 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -222,14 +860,13 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t obj_ptr = memory::load_and_swap<uint32_t>(buffer + 0);
        uint32_t details_buffer_size = memory::load_and_swap<uint32_t>(buffer + 4);
        uint32_t session_details_ptr = memory::load_and_swap<uint32_t>(buffer + 8);
 -      uint32_t reserved1 = memory::load_and_swap<uint32_t>(buffer + 12);
 -      uint32_t reserved2 = memory::load_and_swap<uint32_t>(buffer + 16);
 -      uint32_t reserved3 = memory::load_and_swap<uint32_t>(buffer + 20);
--
+ 
 -      REXKRNL_DEBUG("XSessionGetDetails({:08X}, {}, {:08X}, {}, {}, {})", obj_ptr,
 -                    details_buffer_size, session_details_ptr, reserved1, reserved2, reserved3);
- 
+-
 -      return X_E_SUCCESS;
 +      REXKRNL_INFO("XSessionGetDetails({:08X}, {}, {:08X})", obj_ptr, details_buffer_size,
 +                   session_details_ptr);
@@ -8174,17 +8229,17 @@ index 2b222da..5da3708 100644
      }
      case 0x000B001E: {
        assert_true(!buffer_length || buffer_length == 24);
-@@ -237,14 +836,10 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -237,14 +874,10 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t obj_ptr = memory::load_and_swap<uint32_t>(buffer + 0);
        uint32_t session_info_ptr = memory::load_and_swap<uint32_t>(buffer + 4);
        uint32_t user_index = memory::load_and_swap<uint32_t>(buffer + 8);
 -      uint32_t reserved1 = memory::load_and_swap<uint32_t>(buffer + 12);
 -      uint32_t reserved2 = memory::load_and_swap<uint32_t>(buffer + 16);
 -      uint32_t reserved3 = memory::load_and_swap<uint32_t>(buffer + 20);
- 
+-
 -      REXKRNL_DEBUG("XSessionMigrateHost({:08X}, {:08X}, {}, {}, {}, {})", obj_ptr,
 -                    session_info_ptr, user_index, reserved1, reserved2, reserved3);
--
+ 
 -      return X_E_SUCCESS;
 +      REXKRNL_WARN("XSessionMigrateHost({:08X}, {:08X}, {}) - not supported", obj_ptr,
 +                   session_info_ptr, user_index);
@@ -8192,7 +8247,7 @@ index 2b222da..5da3708 100644
      }
      case 0x000B0019: {
        assert_true(!buffer_length || buffer_length == 8);
-@@ -267,11 +862,10 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -267,11 +900,10 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t results_buffer_size = memory::load_and_swap<uint32_t>(buffer + 20);
        uint32_t results_ptr = memory::load_and_swap<uint32_t>(buffer + 24);
  
@@ -8206,7 +8261,7 @@ index 2b222da..5da3708 100644
      }
      case 0x000B001B: {
        assert_true(!buffer_length || buffer_length == 32);
-@@ -285,10 +879,13 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -285,10 +917,13 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t reserved2 = memory::load_and_swap<uint32_t>(buffer + 24);
        uint32_t reserved3 = memory::load_and_swap<uint32_t>(buffer + 28);
  
@@ -8224,7 +8279,7 @@ index 2b222da..5da3708 100644
        return X_E_SUCCESS;
      }
      case 0x000B001F: {
-@@ -301,7 +898,7 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -301,7 +936,7 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t reserved2 = memory::load_and_swap<uint32_t>(buffer + 16);
        uint32_t reserved3 = memory::load_and_swap<uint32_t>(buffer + 20);
  
@@ -8233,7 +8288,7 @@ index 2b222da..5da3708 100644
                      xuid_array_ptr, reserved1, reserved2, reserved3);
  
        return X_E_SUCCESS;
-@@ -312,7 +909,7 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -312,7 +947,7 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t user_index = memory::load_and_swap<uint32_t>(buffer + 0);
        uint32_t view_id = memory::load_and_swap<uint32_t>(buffer + 4);
  
@@ -8242,7 +8297,7 @@ index 2b222da..5da3708 100644
  
        return X_E_SUCCESS;
      }
-@@ -327,34 +924,50 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -327,34 +962,50 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t results_size = memory::load_and_swap<uint32_t>(buffer + 20);
        uint32_t results_ptr = memory::load_and_swap<uint32_t>(buffer + 24);
  
@@ -8312,7 +8367,7 @@ index 2b222da..5da3708 100644
  
        return X_E_SUCCESS;
      }
-@@ -388,11 +1001,14 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -388,11 +1039,14 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t context_id = context ? memory::load_and_swap<uint32_t>(context + 0) : 0;
        REXKRNL_DEBUG("XGIUserGetContext({:08X}, {:08X}, {:08X}))", user_index, context_ptr,
                      context_id);
@@ -8331,7 +8386,7 @@ index 2b222da..5da3708 100644
      }
      case 0x000B0060: {
        assert_true(!buffer_length || buffer_length == 32);
-@@ -406,10 +1022,13 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -406,10 +1060,13 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
        uint32_t reserved2 = memory::load_and_swap<uint32_t>(buffer + 24);
        uint32_t reserved3 = memory::load_and_swap<uint32_t>(buffer + 28);
  
@@ -8349,7 +8404,7 @@ index 2b222da..5da3708 100644
        return X_E_SUCCESS;
      }
      case 0x000B0065: {
-@@ -438,8 +1057,11 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
+@@ -438,8 +1095,11 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
            weighted_search_properties_ptr, weighted_search_contexts_ptr, num_props, num_ctx,
            non_weighted_search_properties_ptr, non_weighted_search_contexts_ptr, results_buffer_size,
            search_results_ptr, num_users, weighted_search);
@@ -8415,10 +8470,10 @@ index 3593403..1426f79 100644
        // Required to be successful for 4D530910 to detect signed-in profile
 diff --git a/src/kernel/xam/online.cpp b/src/kernel/xam/online.cpp
 new file mode 100644
-index 0000000..9ce868b
+index 0000000..ef14ce0
 --- /dev/null
 +++ b/src/kernel/xam/online.cpp
-@@ -0,0 +1,1502 @@
+@@ -0,0 +1,1636 @@
 +#include <rex/kernel/xam/online.h>
 +
 +#include <algorithm>
@@ -8475,6 +8530,14 @@ index 0000000..9ce868b
 +                      "in the temporary folder)");
 +REXCVAR_DEFINE_UINT32(online_local_invite, 0, "Online",
 +                      "Player of the local backend that the invite dialog invites (0: none)");
++REXCVAR_DEFINE_UINT32(online_local_join_delay_ms, 0, "Online",
++                      "Test of the local backend: milliseconds that joining a lobby takes, as with "
++                      "a slow answer of the service");
++REXCVAR_DEFINE_UINT32(online_local_connect_delay_ms, 0, "Online",
++                      "Test of the local backend: milliseconds that the first datagrams to another "
++                      "copy wait, as while the service makes the connection");
++REXCVAR_DEFINE_BOOL(online_local_friends, true, "Online",
++                    "Test of the local backend: whether the copies are friends");
 +REXCVAR_DEFINE_BOOL(online_steam_self_test, false, "Online",
 +                    "Test of Steam: at the start, create a private lobby and leave it, logging the "
 +                    "answers of Steam");
@@ -8585,6 +8648,12 @@ index 0000000..9ce868b
 +                                             const std::vector<uint64_t>& accounts) = 0;
 +  // ISO 3166-1 alpha-2 code of the country of the player, if the service knows it.
 +  virtual std::string GetCountry() { return {}; }
++  // Sends a datagram that the other side drops (it isn't one of the handler), to make the
++  // connection.
++  virtual void Connect(uint64_t account_id) {
++    static constexpr uint8_t kHello[] = {'H', 1};
++    Send(account_id, kHello, sizeof(kHello));
++  }
 +};
 +
 +// Steam.
@@ -8929,11 +8998,59 @@ index 0000000..9ce868b
 +    return lobby;
 +  }
 +
++  void Connect(uint64_t account_id) override {
++    Backend::Connect(account_id);
++    Watch(account_id);
++  }
++
++  // Logs how the connection to a player goes, once made or failed.
++  void Watch(uint64_t account_id) {
++    std::lock_guard lock(connections_mutex_);
++    connections_.try_emplace(account_id, std::chrono::steady_clock::now());
++  }
++
++  void CheckConnections() {
++    const auto now = std::chrono::steady_clock::now();
++    if (now < next_check_) {
++      return;
++    }
++    next_check_ = now + 50ms;
++    std::lock_guard lock(connections_mutex_);
++    for (auto it = connections_.begin(); it != connections_.end();) {
++      SteamNetworkingIdentity identity;
++      identity.Clear();
++      identity.SetSteamID64(it->first);
++      SteamNetConnectionInfo_t info = {};
++      SteamNetConnectionRealTimeStatus_t status = {};
++      const ESteamNetworkingConnectionState state =
++          api_.GetSessionConnectionInfo(messages_, identity, &info, &status);
++      const long long elapsed =
++          std::chrono::duration_cast<std::chrono::milliseconds>(now - it->second).count();
++      if (state == k_ESteamNetworkingConnectionState_Connected) {
++        REXLOG_INFO("Online: connected to {} in {} ms ({} ms of ping, {})", Hex(it->first), elapsed,
++                    status.m_nPing,
++                    (info.m_nFlags & k_nSteamNetworkConnectionInfoFlags_Relayed) ? "through relays"
++                                                                               : "direct");
++      } else if (state == k_ESteamNetworkingConnectionState_ClosedByPeer ||
++                 state == k_ESteamNetworkingConnectionState_ProblemDetectedLocally ||
++                 elapsed > 20000) {
++        info.m_szEndDebug[sizeof(info.m_szEndDebug) - 1] = 0;
++        REXLOG_WARN("Online: no connection to {} after {} ms (state {}, {})", Hex(it->first),
++                    elapsed, int(state), info.m_szEndDebug);
++      } else {
++        ++it;
++        continue;
++      }
++      it = connections_.erase(it);
++    }
++  }
++
 +  void Run() {
 +    REXLOG_INFO("Online: the thread of the Steam service is running");
 +    for (;;) {
 +      ++pump_rounds_;
 +      Pump();
++      CheckConnections();
 +      std::this_thread::sleep_for(2ms);
 +    }
 +  }
@@ -8973,6 +9090,9 @@ index 0000000..9ce868b
 +          SteamNetworkingMessagesSessionRequest_t session_request;
 +          std::memcpy(&session_request, message.m_pubParam, sizeof(session_request));
 +          api_.AcceptSessionWithUser(messages_, session_request.m_identityRemote);
++          REXLOG_INFO("Online: {} is connecting",
++                      Hex(session_request.m_identityRemote.GetSteamID64()));
++          Watch(session_request.m_identityRemote.GetSteamID64());
 +          break;
 +        }
 +        case GameLobbyJoinRequested_t::k_iCallback: {
@@ -9012,6 +9132,10 @@ index 0000000..9ce868b
 +  ISteamFriends* friends_ = nullptr;
 +  ISteamMatchmaking* matchmaking_ = nullptr;
 +  ISteamNetworkingMessages* messages_ = nullptr;
++  // Connections to log, since when.
++  std::mutex connections_mutex_;
++  std::map<uint64_t, std::chrono::steady_clock::time_point> connections_;
++  std::chrono::steady_clock::time_point next_check_;
 +  ISteamNetworkingUtils* utils_ = nullptr;
 +  ISteamUtils* steam_utils_ = nullptr;
 +
@@ -9171,6 +9295,7 @@ index 0000000..9ce868b
 +  }
 +
 +  bool JoinLobby(uint64_t id) override {
++    std::this_thread::sleep_for(std::chrono::milliseconds(REXCVAR_GET(online_local_join_delay_ms)));
 +    std::lock_guard lock(mutex_);
 +    std::optional<LocalLobby> lobby = Read(id);
 +    if (!lobby || !lobby->joinable || lobby->members.size() >= lobby->max_members) {
@@ -9267,13 +9392,32 @@ index 0000000..9ce868b
 +      datagram[i] = uint8_t(account >> (56 - 8 * i));
 +    }
 +    std::memcpy(datagram.data() + 8, data, size);
-+    sockaddr_in address = {};
-+    address.sin_family = AF_INET;
-+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-+    address.sin_port = htons(uint16_t(kPortBase + player));
-+    return sendto(socket_, reinterpret_cast<const char*>(datagram.data()), int(datagram.size()), 0,
-+                  reinterpret_cast<sockaddr*>(&address),
-+                  sizeof(address)) == int(datagram.size());
++    if (const uint32_t delay = REXCVAR_GET(online_local_connect_delay_ms)) {
++      // Until the connection is made, the datagrams wait, and then go together.
++      std::lock_guard lock(peers_mutex_);
++      const auto now = std::chrono::steady_clock::now();
++      Peer& peer =
++          peers_.try_emplace(uint32_t(player), Peer{now + std::chrono::milliseconds(delay)})
++              .first->second;
++      if (now < peer.ready || !peer.waiting.empty()) {
++        peer.waiting.push_back(std::move(datagram));
++        if (peer.waiting.size() == 1) {
++          std::thread([this, player, ready = peer.ready]() {
++            std::this_thread::sleep_until(ready);
++            std::vector<std::vector<uint8_t>> waiting;
++            {
++              std::lock_guard lock(peers_mutex_);
++              waiting.swap(peers_[uint32_t(player)].waiting);
++            }
++            for (const std::vector<uint8_t>& datagram : waiting) {
++              SendTo(uint32_t(player), datagram);
++            }
++          }).detach();
++        }
++        return true;
++      }
++    }
++    return SendTo(uint32_t(player), datagram);
 +  }
 +
 +  bool ShowInviteDialog(uint64_t lobby) override {
@@ -9291,7 +9435,7 @@ index 0000000..9ce868b
 +    return true;
 +  }
 +
-+  bool IsFriend(uint64_t account_id) override { return true; }
++  bool IsFriend(uint64_t account_id) override { return REXCVAR_GET(online_local_friends); }
 +
 +  std::string GetPingLocation() override { return "local"; }
 +
@@ -9362,6 +9506,22 @@ index 0000000..9ce868b
 +  }
 +
 + private:
++  // Another copy, for online_local_connect_delay_ms.
++  struct Peer {
++    std::chrono::steady_clock::time_point ready;
++    std::vector<std::vector<uint8_t>> waiting;
++  };
++
++  bool SendTo(uint32_t player, const std::vector<uint8_t>& datagram) {
++    sockaddr_in address = {};
++    address.sin_family = AF_INET;
++    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    address.sin_port = htons(uint16_t(kPortBase + player));
++    return sendto(socket_, reinterpret_cast<const char*>(datagram.data()), int(datagram.size()), 0,
++                  reinterpret_cast<sockaddr*>(&address),
++                  sizeof(address)) == int(datagram.size());
++  }
++
 +  std::filesystem::path BoardPath(const std::string& board) const {
 +    std::string file = "board_";
 +    for (char c : board) {
@@ -9507,6 +9667,13 @@ index 0000000..9ce868b
 +      for (int i = 0; i < 8; ++i) {
 +        from = (from << 8) | datagram[i];
 +      }
++      if (REXCVAR_GET(online_local_connect_delay_ms)) {
++        // The other copy made the connection: the answers don't wait.
++        std::lock_guard lock(peers_mutex_);
++        const auto now = std::chrono::steady_clock::now();
++        Peer& peer = peers_.try_emplace(uint32_t(from) - kAccountBase, Peer{now}).first->second;
++        peer.ready = std::min(peer.ready, now);
++      }
 +      DeliverDatagram(from, datagram.data() + 8, size_t(size - 8));
 +    }
 +  }
@@ -9535,6 +9702,8 @@ index 0000000..9ce868b
 +  std::filesystem::path dir_;
 +  NativeSocket socket_ = kNoSocket;
 +  mutable std::mutex mutex_;
++  std::mutex peers_mutex_;
++  std::unordered_map<uint32_t, Peer> peers_;
 +};
 +
 +Backend* GetBackend() {
@@ -9746,6 +9915,26 @@ index 0000000..9ce868b
 +  return backend->Send(to, data, size);
 +}
 +
++void Connect(uint64_t account_id) {
++  Backend* backend = GetBackend();
++  if (!backend || !account_id || account_id == backend->account) {
++    return;
++  }
++  {
++    // Once every few seconds for each player is enough: the connection stays while it's used.
++    static std::mutex mutex;
++    static std::unordered_map<uint64_t, std::chrono::steady_clock::time_point> last;
++    std::lock_guard lock(mutex);
++    const auto now = std::chrono::steady_clock::now();
++    const auto [found, added] = last.try_emplace(account_id, now);
++    if (!added && now - found->second < 5s) {
++      return;
++    }
++    found->second = now;
++  }
++  backend->Connect(account_id);
++}
++
 +void SetDatagramHandler(DatagramHandler handler) {
 +  std::lock_guard lock(GetDelivery().mutex);
 +  GetDelivery().datagram = std::move(handler);
@@ -9923,10 +10112,10 @@ index 0000000..9ce868b
 +}  // namespace rex::kernel::xam::online
 diff --git a/src/kernel/xam/online_steam_functions.inc b/src/kernel/xam/online_steam_functions.inc
 new file mode 100644
-index 0000000..0266a66
+index 0000000..c2f23d1
 --- /dev/null
 +++ b/src/kernel/xam/online_steam_functions.inc
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,55 @@
 +// The functions of steam_api used for online play: REX_STEAM_FUNCTION(field, symbol).
 +REX_STEAM_FUNCTION(InitFlat, SteamAPI_InitFlat)
 +REX_STEAM_FUNCTION(ManualDispatch_Init, SteamAPI_ManualDispatch_Init)
@@ -9976,6 +10165,7 @@ index 0000000..0266a66
 +REX_STEAM_FUNCTION(SendMessageToUser, SteamAPI_ISteamNetworkingMessages_SendMessageToUser)
 +REX_STEAM_FUNCTION(ReceiveMessagesOnChannel, SteamAPI_ISteamNetworkingMessages_ReceiveMessagesOnChannel)
 +REX_STEAM_FUNCTION(AcceptSessionWithUser, SteamAPI_ISteamNetworkingMessages_AcceptSessionWithUser)
++REX_STEAM_FUNCTION(GetSessionConnectionInfo, SteamAPI_ISteamNetworkingMessages_GetSessionConnectionInfo)
 +REX_STEAM_FUNCTION(InitRelayNetworkAccess, SteamAPI_ISteamNetworkingUtils_InitRelayNetworkAccess)
 +REX_STEAM_FUNCTION(GetLocalPingLocation, SteamAPI_ISteamNetworkingUtils_GetLocalPingLocation)
 +REX_STEAM_FUNCTION(ConvertPingLocationToString, SteamAPI_ISteamNetworkingUtils_ConvertPingLocationToString)
@@ -28665,7 +28855,7 @@ index 704eb0c..a094581 100644
    }
    if (result == X_ERROR_SUCCESS || result == X_ERROR_IO_PENDING) {
 diff --git a/src/kernel/xam/xam_net.cpp b/src/kernel/xam/xam_net.cpp
-index 58e36a4..062ec2a 100644
+index 58e36a4..fbdd01f 100644
 --- a/src/kernel/xam/xam_net.cpp
 +++ b/src/kernel/xam/xam_net.cpp
 @@ -12,13 +12,23 @@
@@ -28790,7 +28980,7 @@ index 58e36a4..062ec2a 100644
 +  sendto(relay.native, reinterpret_cast<const char*>(data + kHeaderSize),
 +         int(size - kHeaderSize), 0, reinterpret_cast<sockaddr*>(&to), sizeof(to));
 +  static int logged = 0;
-+  if (logged < 3) {
++  if (logged < 12) {
 +    ++logged;
 +    REXKRNL_INFO("Online: received {} bytes from port {} to port {}", size - kHeaderSize,
 +                 from_port, to_port);
@@ -28881,7 +29071,7 @@ index 58e36a4..062ec2a 100644
 +  std::memcpy(datagram.data() + kHeaderSize, data, size);
 +  online::SendDatagram(account, datagram.data(), datagram.size());
 +  static int logged = 0;
-+  if (logged < 3) {
++  if (logged < 12) {
 +    ++logged;
 +    REXKRNL_INFO("Online: sent {} bytes from port {} to {:08X}:{}", size, from_port, address, port);
 +  }
@@ -29370,7 +29560,7 @@ index 58e36a4..062ec2a 100644
      *pqos = qos_guest;
    }
    if (event_handle) {
-@@ -559,7 +1130,114 @@ u32 NetDll_XNetQosRelease_entry(u32 caller, ppc_ptr_t<XNQOS> qos) {
+@@ -559,7 +1130,121 @@ u32 NetDll_XNetQosRelease_entry(u32 caller, ppc_ptr_t<XNQOS> qos) {
  
  u32 NetDll_XNetQosListen_entry(u32 caller, mapped_void id, mapped_void data, u32 data_size, u32 r7,
                                 u32 flags) {
@@ -29429,6 +29619,13 @@ index 58e36a4..062ec2a 100644
 +      continue;
 +    }
 +    answers[i].contacted = true;
++    // The player may join one of these sessions next: the connection to its host, ready by then.
++    const uint32_t xnaddr_ptr =
++        xnaddrs_ptr ? memory::load_and_swap<uint32_t>(mem->TranslateVirtual(xnaddrs_ptr + i * 4))
++                    : 0;
++    if (xnaddr_ptr) {
++      online::Connect(online::AccountFromXnAddr(mem->TranslateVirtual<uint8_t*>(xnaddr_ptr)));
++    }
 +    const auto qos = lobby->data.find("qos");
 +    if (qos != lobby->data.end()) {
 +      for (size_t j = 0; j + 1 < qos->second.size(); j += 2) {
@@ -29486,7 +29683,7 @@ index 58e36a4..062ec2a 100644
  }
  
  u32 NetDll_inet_addr_entry(mapped_string addr_ptr) {
-@@ -605,6 +1283,7 @@ u32 NetDll_closesocket_entry(u32 caller, u32 socket_handle) {
+@@ -605,6 +1290,7 @@ u32 NetDll_closesocket_entry(u32 caller, u32 socket_handle) {
  
    // TODO: Absolutely delete this object. It is no longer valid after calling
    // closesocket.
@@ -29494,7 +29691,7 @@ index 58e36a4..062ec2a 100644
    socket->Close();
    socket->ReleaseHandle();
    return 0;
-@@ -670,7 +1349,9 @@ u32 NetDll_bind_entry(u32 caller, u32 socket_handle, ppc_ptr_t<XSOCKADDR_IN> nam
+@@ -670,7 +1356,9 @@ u32 NetDll_bind_entry(u32 caller, u32 socket_handle, ppc_ptr_t<XSOCKADDR_IN> nam
    }
  
    N_XSOCKADDR_IN native_name(name);
@@ -29505,7 +29702,7 @@ index 58e36a4..062ec2a 100644
    if (XFAILED(status)) {
      XThread::SetLastError(xboxkrnl::xeRtlNtStatusToDosError(status));
      return -1;
-@@ -825,6 +1506,16 @@ i32 NetDll_select_entry(i32 caller, i32 nfds, ppc_ptr_t<x_fd_set> readfds,
+@@ -825,6 +1513,16 @@ i32 NetDll_select_entry(i32 caller, i32 nfds, ppc_ptr_t<x_fd_set> readfds,
                                               reinterpret_cast<int32_t*>(&timeout.tv_usec));
      timeout_in = &timeout;
    }
@@ -29522,7 +29719,7 @@ index 58e36a4..062ec2a 100644
    int ret = select(nfds, readfds ? &native_readfds : nullptr, writefds ? &native_writefds : nullptr,
                     exceptfds ? &native_exceptfds : nullptr, timeout_in);
    if (readfds) {
-@@ -864,6 +1555,23 @@ u32 NetDll_recvfrom_entry(u32 caller, u32 socket_handle, mapped_void buf_ptr, u3
+@@ -864,6 +1562,23 @@ u32 NetDll_recvfrom_entry(u32 caller, u32 socket_handle, mapped_void buf_ptr, u3
      return -1;
    }
  
@@ -29546,7 +29743,7 @@ index 58e36a4..062ec2a 100644
    N_XSOCKADDR_IN native_from;
    if (from_ptr) {
      native_from = *from_ptr;
-@@ -916,6 +1624,11 @@ u32 NetDll_sendto_entry(u32 caller, u32 socket_handle, mapped_void buf_ptr, u32
+@@ -916,6 +1631,11 @@ u32 NetDll_sendto_entry(u32 caller, u32 socket_handle, mapped_void buf_ptr, u32
    }
  
    N_XSOCKADDR_IN native_to(to_ptr);
@@ -29558,7 +29755,7 @@ index 58e36a4..062ec2a 100644
    return socket->SendTo(buf_ptr, buf_len, flags, &native_to, to_len);
  }
  
-@@ -1002,7 +1715,7 @@ REX_EXPORT_STUB(__imp__NetDll_UpnpSearchGetDevices);
+@@ -1002,7 +1722,7 @@ REX_EXPORT_STUB(__imp__NetDll_UpnpSearchGetDevices);
  REX_EXPORT_STUB(__imp__NetDll_UpnpStartup);
  REX_EXPORT_STUB(__imp__NetDll_WSACancelOverlappedIO);
  REX_EXPORT_STUB(__imp__NetDll_WSAEventSelect);
@@ -29567,7 +29764,7 @@ index 58e36a4..062ec2a 100644
  REX_EXPORT_STUB(__imp__NetDll_WSARecv);
  REX_EXPORT_STUB(__imp__NetDll_WSASend);
  REX_EXPORT_STUB(__imp__NetDll_WSAStartupEx);
-@@ -1030,25 +1743,25 @@ REX_EXPORT_STUB(__imp__NetDll_XHttpSetStatusCallback);
+@@ -1030,25 +1750,25 @@ REX_EXPORT_STUB(__imp__NetDll_XHttpSetStatusCallback);
  REX_EXPORT_STUB(__imp__NetDll_XHttpShutdown);
  REX_EXPORT_STUB(__imp__NetDll_XHttpStartup);
  REX_EXPORT_STUB(__imp__NetDll_XHttpWriteData);
@@ -30184,12 +30381,15 @@ index 5a572ce..e9de2c9 100644
  REX_EXPORT_STUB(__imp__XamShowGamesUI);
  REX_EXPORT_STUB(__imp__XamShowGenericOnlineAppUI);
 diff --git a/src/kernel/xam/xam_user.cpp b/src/kernel/xam/xam_user.cpp
-index 8778066..185e2f6 100644
+index 8778066..4d3d349 100644
 --- a/src/kernel/xam/xam_user.cpp
 +++ b/src/kernel/xam/xam_user.cpp
-@@ -14,9 +14,12 @@
+@@ -13,10 +13,15 @@
+ #pragma GCC diagnostic ignored "-Wunused-parameter"
  
  #include <cstring>
++#include <mutex>
++#include <set>
  
 +#include <rex/kernel/xam/online.h>
 +#include <rex/kernel/xam/stats.h>
@@ -30200,7 +30400,7 @@ index 8778066..185e2f6 100644
  #include <rex/math.h>
  #include <rex/hook.h>
  #include <rex/types.h>
-@@ -36,6 +39,38 @@ namespace xam {
+@@ -36,6 +41,38 @@ namespace xam {
  using namespace rex::system;
  using namespace rex::system::xam;
  
@@ -30239,7 +30439,7 @@ index 8778066..185e2f6 100644
  i32 XamUserGetXUID_entry(u32 user_index, u32 type_mask, mapped_u64 xuid_ptr) {
    assert_true(type_mask == 1 || type_mask == 2 || type_mask == 3 || type_mask == 4 ||
                type_mask == 7);
-@@ -48,7 +83,11 @@ i32 XamUserGetXUID_entry(u32 user_index, u32 type_mask, mapped_u64 xuid_ptr) {
+@@ -48,7 +85,11 @@ i32 XamUserGetXUID_entry(u32 user_index, u32 type_mask, mapped_u64 xuid_ptr) {
      if (user_index == 0) {
        const auto& user_profile = REX_KERNEL_STATE()->user_profile();
        auto type = user_profile->type() & type_mask;
@@ -30252,7 +30452,7 @@ index 8778066..185e2f6 100644
          // maybe online profile?
          xuid = user_profile->xuid();
          result = X_E_SUCCESS;
-@@ -71,6 +110,10 @@ u32 XamUserGetSigninState_entry(u32 user_index) {
+@@ -71,6 +112,10 @@ u32 XamUserGetSigninState_entry(u32 user_index) {
      if (user_index == 0) {
        const auto& user_profile = REX_KERNEL_STATE()->user_profile();
        signin_state = user_profile->signin_state();
@@ -30263,7 +30463,7 @@ index 8778066..185e2f6 100644
      }
    }
    return signin_state;
-@@ -99,7 +142,13 @@ i32 XamUserGetSigninInfo_entry(u32 user_index, u32 flags, ppc_ptr_t<X_USER_SIGNI
+@@ -99,7 +144,13 @@ i32 XamUserGetSigninInfo_entry(u32 user_index, u32 flags, ppc_ptr_t<X_USER_SIGNI
    const auto& user_profile = REX_KERNEL_STATE()->user_profile();
    info->xuid = user_profile->xuid();
    info->signin_state = user_profile->signin_state();
@@ -30278,7 +30478,7 @@ index 8778066..185e2f6 100644
    return X_E_SUCCESS;
  }
  
-@@ -112,9 +161,7 @@ u32 XamUserGetName_entry(u32 user_index, mapped_string buffer, u32 buffer_len) {
+@@ -112,9 +163,7 @@ u32 XamUserGetName_entry(u32 user_index, mapped_string buffer, u32 buffer_len) {
      return X_E_NO_SUCH_USER;
    }
  
@@ -30289,7 +30489,7 @@ index 8778066..185e2f6 100644
    return X_E_SUCCESS;
  }
  
-@@ -131,9 +178,7 @@ u32 XamUserGetGamerTag_entry(u32 user_index, mapped_wstring buffer, u32 buffer_l
+@@ -131,9 +180,7 @@ u32 XamUserGetGamerTag_entry(u32 user_index, mapped_wstring buffer, u32 buffer_l
      return X_E_INVALIDARG;
    }
  
@@ -30300,7 +30500,7 @@ index 8778066..185e2f6 100644
    return X_E_SUCCESS;
  }
  
-@@ -382,8 +427,9 @@ u32 XamUserCheckPrivilege_entry(u32 user_index, u32 mask, mapped_u32 out_value)
+@@ -382,8 +429,18 @@ u32 XamUserCheckPrivilege_entry(u32 user_index, u32 mask, mapped_u32 out_value)
      }
    }
  
@@ -30309,10 +30509,19 @@ index 8778066..185e2f6 100644
 +  // If we deny everything, games should hopefully not try to do stuff. Online play is allowed when
 +  // signed in to the service replacing Xbox LIVE.
 +  *out_value = online::IsSignedIn() ? 1 : 0;
++  {
++    // Once for each privilege, for the logs.
++    static std::mutex mutex;
++    static std::set<uint32_t> logged;
++    std::lock_guard lock(mutex);
++    if (logged.insert(mask).second) {
++      REXKRNL_INFO("XamUserCheckPrivilege({}, {}) = {}", user_index, mask, uint32_t(*out_value));
++    }
++  }
    return X_ERROR_SUCCESS;
  }
  
-@@ -449,8 +495,20 @@ u32 XamUserAreUsersFriends_entry(u32 user_index, u32 unk1, u32 unk2, mapped_u32
+@@ -449,8 +506,21 @@ u32 XamUserAreUsersFriends_entry(u32 user_index, u32 unk1, u32 unk2, mapped_u32
        if (user_profile->signin_state() == 0) {
          result = X_ERROR_NOT_LOGGED_ON;
        } else {
@@ -30331,10 +30540,11 @@ index 8778066..185e2f6 100644
 +            }
 +          }
 +        }
++        REXKRNL_INFO("XamUserAreUsersFriends({} players) = {}", unk2, are_friends);
          result = X_ERROR_SUCCESS;
        }
      } else {
-@@ -704,6 +762,71 @@ u32 XamReadTileToTexture_entry(u32 unknown, u32 title_id, u64 tile_id, u32 user_
+@@ -704,6 +774,71 @@ u32 XamReadTileToTexture_entry(u32 unknown, u32 title_id, u64 tile_id, u32 user_
    return X_ERROR_SUCCESS;
  }
  
@@ -30406,7 +30616,7 @@ index 8778066..185e2f6 100644
  u32 XamWriteGamerTile_entry(u32 arg1, u32 arg2, u32 arg3, u32 arg4, u32 arg5, u32 overlapped_ptr) {
    if (overlapped_ptr) {
      REX_KERNEL_STATE()->CompleteOverlappedImmediate(overlapped_ptr, X_ERROR_SUCCESS);
-@@ -755,13 +878,14 @@ REX_EXPORT(__imp__XamParseGamerTileKey, rex::kernel::xam::XamParseGamerTileKey_e
+@@ -755,13 +890,14 @@ REX_EXPORT(__imp__XamParseGamerTileKey, rex::kernel::xam::XamParseGamerTileKey_e
  REX_EXPORT(__imp__XamReadTileToTexture, rex::kernel::xam::XamReadTileToTexture_entry)
  REX_EXPORT(__imp__XamWriteGamerTile, rex::kernel::xam::XamWriteGamerTile_entry)
  REX_EXPORT(__imp__XamSessionCreateHandle, rex::kernel::xam::XamSessionCreateHandle_entry)
@@ -56917,11 +57127,37 @@ index 306118e..d375358 100644
      case DXGI_ERROR_DEVICE_REMOVED:
        return PaintResult::kGpuLostExternally;
 diff --git a/src/ui/d3d12/d3d12_provider.cpp b/src/ui/d3d12/d3d12_provider.cpp
-index bf8252b..18076ee 100644
+index bf8252b..97a6339 100644
 --- a/src/ui/d3d12/d3d12_provider.cpp
 +++ b/src/ui/d3d12/d3d12_provider.cpp
-@@ -256,7 +256,7 @@ bool D3D12Provider::Initialize() {
-   while (dxgi_factory->EnumAdapters1(adapter_index, &adapter) == S_OK) {
+@@ -253,10 +253,32 @@ bool D3D12Provider::Initialize() {
+   // Choose the adapter.
+   uint32_t adapter_index = 0;
+   IDXGIAdapter1* adapter = nullptr;
+-  while (dxgi_factory->EnumAdapters1(adapter_index, &adapter) == S_OK) {
++  if (REXCVAR_GET(d3d12_adapter) == -1) {
++    // The high performance GPU first: in laptops with two, the first adapter is usually the
++    // integrated one, the one that drives the screen.
++    IDXGIFactory6* dxgi_factory6;
++    if (SUCCEEDED(dxgi_factory->QueryInterface(IID_PPV_ARGS(&dxgi_factory6)))) {
++      for (uint32_t i = 0;
++           dxgi_factory6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
++                                                     IID_PPV_ARGS(&adapter)) == S_OK;
++           ++i) {
++        DXGI_ADAPTER_DESC1 adapter_desc;
++        if (SUCCEEDED(adapter->GetDesc1(&adapter_desc)) &&
++            !(adapter_desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) &&
++            SUCCEEDED(pfn_d3d12_create_device_(adapter, D3D_FEATURE_LEVEL_11_0, IID_ID3D12Device,
++                                               nullptr))) {
++          break;
++        }
++        adapter->Release();
++        adapter = nullptr;
++      }
++      dxgi_factory6->Release();
++    }
++  }
++  while (!adapter && dxgi_factory->EnumAdapters1(adapter_index, &adapter) == S_OK) {
      DXGI_ADAPTER_DESC1 adapter_desc;
      if (SUCCEEDED(adapter->GetDesc1(&adapter_desc))) {
 -      if (SUCCEEDED(pfn_d3d12_create_device_(adapter, D3D_FEATURE_LEVEL_11_0, _uuidof(ID3D12Device),
@@ -56929,7 +57165,7 @@ index bf8252b..18076ee 100644
                                               nullptr))) {
          if (REXCVAR_GET(d3d12_adapter) >= 0) {
            if (adapter_index == REXCVAR_GET(d3d12_adapter)) {
-@@ -462,7 +462,8 @@ bool D3D12Provider::Initialize() {
+@@ -462,7 +484,8 @@ bool D3D12Provider::Initialize() {
  
    // Get the graphics analysis interface, will silently fail if PIX is not
    // attached.
