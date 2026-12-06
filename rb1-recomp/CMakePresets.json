@@ -1,0 +1,61 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "win-amd64-debug",
+      "displayName": "Windows AMD64 Debug (D3D12)",
+      "description": "RB1_TOOLS: folder with llvm-mingw-20260826/ and ninja/",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/portable-debug-rex010-proc",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "$env{RB1_TOOLS}/llvm-mingw-20260826/llvm-mingw-20260826-ucrt-x86_64/bin/x86_64-w64-mingw32-clang.exe",
+        "CMAKE_CXX_COMPILER": "$env{RB1_TOOLS}/llvm-mingw-20260826/llvm-mingw-20260826-ucrt-x86_64/bin/x86_64-w64-mingw32-clang++.exe",
+        "CMAKE_MAKE_PROGRAM": "$env{RB1_TOOLS}/ninja/ninja.exe",
+        "REXSDK_DIR": "${sourceDir}/../thirdparty/rexglue-sdk-build",
+        "REXGLUE_USE_D3D12": true,
+        "REXGLUE_USE_VULKAN": false,
+        "REXGLUE_ENABLE_PERF_COUNTERS": true,
+        "REXGLUE_ENABLE_TRACY": false,
+        "REXGLUE_LARGE_CODE_MODEL": true
+      },
+      "condition": {
+        "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"
+      }
+    },
+    {
+      "name": "win-amd64-release",
+      "displayName": "Windows AMD64 Release (D3D12)",
+      "inherits": "win-amd64-debug",
+      "binaryDir": "${sourceDir}/out/win-release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "linux-steamos-release",
+      "displayName": "Linux / SteamOS Release (Vulkan), cross-compiled from Windows",
+      "description": "RB1_TOOLS: folder with steamrt-sniper/sysroot, llvm-mingw-20260826/ and ninja/",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/linux-release",
+      "toolchainFile": "${sourceDir}/../tools/linux-steamrt.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_MAKE_PROGRAM": "$env{RB1_TOOLS}/ninja/ninja.exe",
+        "REXSDK_DIR": "${sourceDir}/../thirdparty/rexglue-sdk-build",
+        "REXGLUE_USE_D3D12": false,
+        "REXGLUE_USE_VULKAN": true,
+        "REXGLUE_ENABLE_PERF_COUNTERS": true,
+        "REXGLUE_ENABLE_TRACY": false,
+        "REXGLUE_LARGE_CODE_MODEL": false
+      },
+      "condition": {
+        "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "win-amd64-debug", "configurePreset": "win-amd64-debug", "targets": ["rb1", "rb1-launcher"] },
+    { "name": "win-amd64-release", "configurePreset": "win-amd64-release", "targets": ["rb1", "rb1-launcher"] },
+    { "name": "linux-steamos-release", "configurePreset": "linux-steamos-release", "targets": ["rb1", "rb1-launcher"] }
+  ]
+}

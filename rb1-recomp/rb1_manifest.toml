@@ -1,0 +1,13 @@
+# This project is deliberately asset-free.  Run tools/extract_afs.py against a
+# personally dumped Xbox 360 copy before code generation or launch.
+
+[project]
+sdk_version = "0.10.0"
+name = "rb1"
+game_root = "assets"
+
+[entrypoint]
+file_path = "assets/default.xex"
+out_directory_path = "generated"
+includes = ["config/rb1_codegen.toml"]
+

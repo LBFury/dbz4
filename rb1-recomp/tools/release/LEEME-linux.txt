@@ -1,0 +1,56 @@
+DRAGON BALL: RAGING BLAST - PORT PARA LINUX - versión {version}
+=============================================================
+
+Recompilación nativa de la versión de Xbox 360: no usa Wine ni Proton y dibuja
+con Vulkan. NO incluye el juego: hace falta tu propia imagen ISO de
+«Dragon Ball: Raging Blast» (Europa) de Xbox 360.
+
+INSTALAR
+1. Extrae el .tar.gz en una carpeta con unos 4 GB libres, en un disco con
+   sistema de archivos de Linux (ext4, btrfs...). En exFAT o NTFS no se pueden
+   marcar los programas como ejecutables.
+2. Abre rb1-launcher (o rb1.sh: sin el juego preparado, abre el instalador).
+3. Pulsa «Elegir ISO...» o arrastra la ISO a la ventana. Si la ISO está en esta
+   carpeta, en la de arriba o en ~/Downloads (o ~/Descargas), se propone sola.
+4. Al terminar, «Jugar». Después, abre el juego con rb1.sh. La ISO ya no hace
+   falta.
+
+ACTUALIZACIONES
+Al abrir el juego se comprueba si hay una versión nueva en GitHub ({repo}).
+Si la hay, un aviso enseña lo nuevo y ofrece «Actualizar ahora» o «Más tarde».
+Al actualizar, el juego se cierra, se descarga la versión nueva y se vuelve a
+abrir solo. Se conservan assets, userdata y tu rb1.toml. Necesita curl y tar
+(los traen casi todas las distribuciones). Para no comprobarlo:
+check_for_updates = false en rb1.toml.
+
+REQUISITOS
+Linux de 64 bits con glibc 2.31 o posterior, Vulkan 1.1 y un procesador con
+AVX2 (Intel desde 2013, AMD Ryzen).
+
+AJUSTES (rb1.toml, con el juego cerrado)
+  fullscreen = true        pantalla completa (Alt+Intro o F11 la cambian)
+  resolution_scale = 1     resolución interna; 2 o 3 si tu gráfica puede
+Lo elegido en Opciones > Pantalla (userdata/display.cfg) tiene prioridad.
+
+BATALLA ONLINE
+Usa Steam: hace falta tener Steam abierto. Sin Steam, el juego funciona igual
+sin el modo online.
+
+
+DRAGON BALL: RAGING BLAST - LINUX PORT - version {version}
+=========================================================
+
+A native recompilation of the Xbox 360 version (no Wine or Proton, Vulkan). The
+game is NOT included: you need your own ISO image of "Dragon Ball: Raging Blast"
+(Europe) for Xbox 360.
+
+1. Extract the .tar.gz to a Linux file system with about 4 GB of free space.
+2. Open rb1-launcher (rb1.sh opens it too while the game isn't prepared).
+3. Press "Choose ISO..." or drop the ISO on the window. An ISO in this folder,
+   the one above or ~/Downloads is offered by itself.
+4. Then "Play"; afterwards start the game with rb1.sh.
+
+Updates: when the game opens it checks GitHub ({repo}) and offers "Update now"
+or "Later"; assets, userdata and rb1.toml are kept (needs curl and tar).
+Requirements: 64-bit Linux, glibc 2.31+, Vulkan 1.1, a CPU with AVX2.
+Online battles use Steam (Steam must be open).

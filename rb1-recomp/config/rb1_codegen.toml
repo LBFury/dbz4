@@ -1,0 +1,180 @@
+# ReXGlue discovers the function graph from the RB1 XEX entry point.  Keep
+# title-specific fixes in this file so generated output can be discarded.
+
+skip_msr = true
+ctr_as_local = true
+xer_as_local = true
+cr_as_local = true
+non_argument_as_local = true
+non_volatile_as_local = true
+generate_exception_handlers = true
+
+# Replace RB1's Xbox CRT heap with ReXGlue's thread-safe native heap. The
+# original allocator holds title locks while it grows the heap; with host
+# threads this can deadlock against the asynchronous AFS loader during boot.
+# These four entry points were identified from their exact order, signatures,
+# and function sizes in the RB1 image.
+[rexcrt]
+RtlSizeHeap = 0x82449A10
+RtlAllocateHeap = 0x8244A798
+RtlFreeHeap = 0x8244B060
+RtlReAllocateHeap = 0x8244B358
+
+[analysis]
+max_jump_extension = 65536
+data_region_threshold = 16
+large_function_threshold = 1048576
+
+# RB1's queue-progress poll deliberately executes 32 `db16cyc` delay
+# instructions per iteration on Xenon. ReXGlue currently emits those delay
+# hints as comments, turning the wait into an unrestricted host spin. Restore
+# their processor-friendly intent without changing the predicate, timeout or
+# return values of the guest routine.
+[[midasm_hook]]
+address = 0x8250F940
+name = "Rb1GuestPollPause"
+
+# ReXGlue's automatic gap fill identified these branch targets but did not add
+# them to its initial graph. Declaring them lets the scanner recover their
+# boundaries from RB1 itself; no RB2 address or implementation is reused.
+[functions]
+0x82452A70 = { name = "sub_82452A70" }
+0x8246CF38 = { name = "sub_8246CF38" }
+0x824EDCE0 = { name = "sub_824EDCE0" }
+0x82433558 = { name = "sub_82433558" }
+0x82428620 = { name = "sub_82428620" }
+0x82438A78 = { name = "sub_82438A78" }
+# Small virtual dispatch thunk reached while handing off from the opening
+# sequence to the frontend. It is not reached through a static branch.
+0x8215C410 = { name = "sub_8215C410" }
+0x8215C420 = { name = "sub_8215C420" }
+0x8215C430 = { name = "sub_8215C430" }
+0x8215C440 = { name = "sub_8215C440" }
+0x8215C450 = { name = "sub_8215C450" }
+0x8215C460 = { name = "sub_8215C460" }
+0x8215C470 = { name = "sub_8215C470" }
+0x8215C480 = { name = "sub_8215C480" }
+0x8215C490 = { name = "sub_8215C490" }
+0x8215C4A0 = { name = "sub_8215C4A0" }
+0x8215C4B0 = { name = "sub_8215C4B0" }
+0x8215C4C0 = { name = "sub_8215C4C0" }
+0x8215C4D0 = { name = "sub_8215C4D0" }
+0x8215C4E0 = { name = "sub_8215C4E0" }
+0x8215C4F0 = { name = "sub_8215C4F0" }
+0x8215C500 = { name = "sub_8215C500" }
+0x8215C510 = { name = "sub_8215C510" }
+0x8215C520 = { name = "sub_8215C520" }
+0x8215C530 = { name = "sub_8215C530" }
+0x8215C540 = { name = "sub_8215C540" }
+0x8215C550 = { name = "sub_8215C550" }
+0x8215C560 = { name = "sub_8215C560" }
+# Dynamically-dispatched frontend interface adapter (vtable slot +0x24).
+0x823F27D0 = { name = "sub_823F27D0" }
+0x8241F5C0 = { name = "sub_8241F5C0" }
+0x822AE5B0 = { name = "sub_822AE5B0" }
+0x822FB2A0 = { name = "sub_822FB2A0" }
+0x82434878 = { name = "sub_82434878" }
+0x8245BA20 = { name = "sub_8245BA20" }
+# Combat setup and teardown reach this family of short virtual thunks through
+# object vtables after the Kintoun loading screen. They are consecutive 16-byte
+# entries, but only some have static callers for the codegen scanner to see.
+0x822200E8 = { name = "sub_822200E8" }
+0x822200F8 = { name = "sub_822200F8" }
+0x82220138 = { name = "sub_82220138" }
+0x82220148 = { name = "sub_82220148" }
+0x822201D8 = { name = "sub_822201D8" }
+0x822201E8 = { name = "sub_822201E8" }
+0x822201F8 = { name = "sub_822201F8" }
+0x82220208 = { name = "sub_82220208" }
+0x82220238 = { name = "sub_82220238" }
+0x822202A8 = { name = "sub_822202A8" }
+0x822202B8 = { name = "sub_822202B8" }
+0x822202D8 = { name = "sub_822202D8" }
+0x822202E8 = { name = "sub_822202E8" }
+0x82220308 = { name = "sub_82220308" }
+0x82220318 = { name = "sub_82220318" }
+0x82220348 = { name = "sub_82220348" }
+0x82220358 = { name = "sub_82220358" }
+
+# The map/camera scene owns a different hierarchy than the loading overlay.
+# Its deleting-destructor thunk is entered via a vtable during the final fade
+# to black, with no static branch for the scanner to find.
+0x82228108 = { name = "sub_82228108" }
+
+# Temporary scene objects used both by support-model techniques and scripted
+# episode setup dispatch this deleting-destructor through their vtable.
+0x822280B8 = { name = "sub_822280B8" }
+0x82228088 = { name = "sub_82228088" }
+0x822280A8 = { name = "sub_822280A8" }
+0x822280C8 = { name = "sub_822280C8" }
+0x822281A8 = { name = "sub_822281A8" }
+
+# This dispatcher shares its tail with the independently callable function at
+# 0x824BBE20. Cases 22-31 enter that tail after its prologue, so the parent
+# must retain the whole shared range for their later conditional branches.
+0x824BBCD0 = { name = "sub_824BBCD0", end = 0x824BC248 }
+
+# Online play (player matches) and other paths reach these functions only through
+# vtables: entries of tables of function pointers that the scanner did not add.
+# 0x823BC498 ended both players' games right after the first online battle.
+0x82189A58 = { name = "sub_82189A58" }
+0x82228158 = { name = "sub_82228158" }
+0x823BC498 = { name = "sub_823BC498" }
+0x8241F5B0 = { name = "sub_8241F5B0" }
+0x824351B8 = { name = "sub_824351B8" }
+0x82438690 = { name = "sub_82438690" }
+0x824387A0 = { name = "sub_824387A0" }
+0x82456338 = { name = "sub_82456338" }
+0x82456340 = { name = "sub_82456340" }
+0x82456348 = { name = "sub_82456348" }
+0x82456350 = { name = "sub_82456350" }
+0x82456358 = { name = "sub_82456358" }
+0x82456368 = { name = "sub_82456368" }
+0x82456370 = { name = "sub_82456370" }
+0x82456378 = { name = "sub_82456378" }
+0x8245B010 = { name = "sub_8245B010" }
+0x8245B018 = { name = "sub_8245B018" }
+0x8245B020 = { name = "sub_8245B020" }
+0x8245B030 = { name = "sub_8245B030" }
+0x8245B038 = { name = "sub_8245B038" }
+0x8245B2D0 = { name = "sub_8245B2D0" }
+0x8245B2D8 = { name = "sub_8245B2D8" }
+0x8245B2E0 = { name = "sub_8245B2E0" }
+0x8245B2E8 = { name = "sub_8245B2E8" }
+0x8245C968 = { name = "sub_8245C968" }
+0x8245D798 = { name = "sub_8245D798" }
+0x82460518 = { name = "sub_82460518" }
+0x824702B8 = { name = "sub_824702B8" }
+0x82543AE8 = { name = "sub_82543AE8" }
+0x8254B2D0 = { name = "sub_8254B2D0" }
+0x8254B2E8 = { name = "sub_8254B2E8" }
+0x8254B308 = { name = "sub_8254B308" }
+0x8254B4A0 = { name = "sub_8254B4A0" }
+0x8254B4C0 = { name = "sub_8254B4C0" }
+0x8254B4E0 = { name = "sub_8254B4E0" }
+0x8254B500 = { name = "sub_8254B500" }
+0x8254B520 = { name = "sub_8254B520" }
+0x8254B540 = { name = "sub_8254B540" }
+0x8254B560 = { name = "sub_8254B560" }
+0x8254B580 = { name = "sub_8254B580" }
+0x8254B5A0 = { name = "sub_8254B5A0" }
+0x8254B5C0 = { name = "sub_8254B5C0" }
+0x82552608 = { name = "sub_82552608" }
+
+# Computed cleanup dispatch in sub_824BBCD0. Its byte-index table at
+# 0x8202AF60 has exactly 32 entries; without this bound, automatic detection
+# reads the following pointer tables as another 480 cases and emits unresolved
+# labels. The targets below are 0x824BBD18 + 4 * table[index].
+[[switch_tables]]
+address = 0x824BBD14
+register = 11
+labels = [
+    0x824BBD48, 0x824BBD48, 0x824BBD48, 0x824BBD48,
+    0x824BBE20, 0x824BBD48, 0x824BBD48, 0x824BBD48,
+    0x824BBD48, 0x824BBD18, 0x824BBD48, 0x824BBD48,
+    0x824BBD18, 0x824BBD18, 0x824BBD18, 0x824BBD18,
+    0x824BBD94, 0x824BBDAC, 0x824BBDC4, 0x824BBDDC,
+    0x824BBDFC, 0x824BBE14, 0x824BBE34, 0x824BBE4C,
+    0x824BBE64, 0x824BBE94, 0x824BBEAC, 0x824BBEC4,
+    0x824BBEDC, 0x824BBEF4, 0x824BBF0C, 0x824BBF24,
+]

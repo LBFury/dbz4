@@ -1,0 +1,2 @@
+// Icon of the executable, its window and the taskbar (SDL uses the first icon of the exe).
+1 ICON "rb1.ico"

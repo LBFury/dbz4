@@ -1,0 +1,66 @@
+DRAGON BALL: RAGING BLAST - PORT PARA PC (WINDOWS) - versión {version}
+=====================================================================
+
+Recompilación nativa de la versión de Xbox 360. NO incluye el juego: hace falta
+tu propia imagen ISO de «Dragon Ball: Raging Blast» (Europa) de Xbox 360.
+
+INSTALAR
+1. Extrae el ZIP completo en una carpeta con unos 4 GB libres (no lo abras desde
+   dentro del ZIP).
+2. Abre rb1-launcher.exe. (Si abres rb1.exe sin haber preparado el juego, se
+   abre el instalador.)
+3. Pulsa «Elegir ISO...» o arrastra la ISO a la ventana. Si la ISO está en esta
+   carpeta, en la de arriba o en Descargas, se propone sola.
+4. Al terminar, «Jugar». Desde entonces puedes abrir directamente rb1.exe.
+   La ISO ya no hace falta después de instalar.
+
+ACTUALIZACIONES
+Al abrir el juego se comprueba si hay una versión nueva en GitHub ({repo}).
+Si la hay, un aviso enseña lo nuevo y ofrece «Actualizar ahora» o «Más tarde».
+Al actualizar, el juego se cierra, se descarga la versión nueva y se vuelve a
+abrir solo. Se conservan los datos del juego (assets), las partidas y opciones
+(userdata) y tu rb1.toml. Para no comprobarlo: check_for_updates = false.
+
+REQUISITOS
+Windows 10 u 11 de 64 bits y una tarjeta gráfica con Direct3D 12.
+
+AJUSTES (rb1.toml, con el juego cerrado)
+  fullscreen = true        pantalla completa (Alt+Intro o F11 la cambian)
+  resolution_scale = 1     resolución interna; 2 o 3 si tu gráfica puede
+Lo elegido en Opciones > Pantalla (userdata/display.cfg) tiene prioridad.
+
+BATALLA ONLINE
+Usa Steam: hace falta tener Steam abierto. El nombre que ven los demás es el de
+tu cuenta de Steam. Sin Steam, el juego funciona igual sin el modo online.
+
+ARCHIVOS
+  rb1.exe, *.dll      el juego
+  rb1-launcher.exe    instalador desde la ISO y actualizaciones
+  afl/                índices para desempaquetar los archivos del disco
+  assets/             los datos del juego, creados desde tu ISO
+  userdata/           partidas y opciones; logs/ registros
+
+
+DRAGON BALL: RAGING BLAST - PC PORT (WINDOWS) - version {version}
+================================================================
+
+A native recompilation of the Xbox 360 version. The game is NOT included: you
+need your own ISO image of "Dragon Ball: Raging Blast" (Europe) for Xbox 360.
+
+INSTALL
+1. Extract the whole ZIP to a folder with about 4 GB of free space.
+2. Open rb1-launcher.exe (rb1.exe opens it too while the game isn't prepared).
+3. Press "Choose ISO..." or drop the ISO on the window. An ISO in this folder,
+   the one above or Downloads is offered by itself.
+4. When it ends, "Play". From then on you can open rb1.exe directly. The ISO
+   isn't needed any more.
+
+UPDATES
+When the game opens it checks GitHub ({repo}) for a new version and, if there
+is one, offers "Update now" or "Later". Updating keeps assets, userdata and your
+rb1.toml. To disable the check: check_for_updates = false in rb1.toml.
+
+REQUIREMENTS
+64-bit Windows 10 or 11 and a graphics card with Direct3D 12.
+
+Online battles use Steam (Steam must be open).

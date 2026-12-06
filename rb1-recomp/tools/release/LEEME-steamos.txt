@@ -1,0 +1,65 @@
+DRAGON BALL: RAGING BLAST - VERSIÓN NATIVA PARA STEAMOS (STEAM DECK) - {version}
+==============================================================================
+
+Recompilada para Linux: no usa Proton ni Wine, y dibuja directamente con Vulkan.
+NO incluye el juego: hace falta tu propia imagen ISO de «Dragon Ball: Raging
+Blast» (Europa) de Xbox 360.
+
+INSTALAR (en el modo escritorio)
+1. Extrae el .tar.gz en el disco interno, por ejemplo en /home/deck/Games
+   (Dolphin: botón derecho > Extraer > Extraer aquí). Hacen falta unos 4 GB
+   libres. En una microSD en exFAT o NTFS no se puede marcar como ejecutable.
+2. Abre RB1-SteamOS/rb1-launcher (doble clic; si pregunta, «Ejecutar»).
+3. Pulsa «Elegir ISO...» o arrastra la ISO a la ventana. Si la ISO está en la
+   carpeta RB1-SteamOS, en la de arriba o en ~/Downloads, se propone sola.
+   La ISO ya no hace falta después.
+4. Steam > Juegos > «Añadir un juego que no es de Steam» > Explorar > elige
+   RB1-SteamOS/rb1.sh (cambia el filtro a «Todos los archivos»).
+5. Propiedades del juego > Compatibilidad: deja SIN marcar «Forzar el uso...».
+   Para el icono: Propiedades > el cuadro del icono > RB1-SteamOS/rb1.png.
+6. Vuelve al modo juego y arráncalo.
+   También se puede instalar desde el modo juego: copia la ISO a la carpeta
+   RB1-SteamOS antes de abrir el juego por primera vez y pulsa «Instalar desde
+   esta ISO» con el mando.
+
+ACTUALIZACIONES
+Al abrir el juego se comprueba si hay una versión nueva en GitHub ({repo}).
+Si la hay, sale un aviso con lo nuevo: «Actualizar ahora» (botón A) o «Más
+tarde» (botón B). Al actualizar, el juego se cierra, descarga la versión nueva y
+se vuelve a abrir solo. Se conservan assets, userdata y tu rb1.toml. Para no
+comprobarlo: check_for_updates = false en rb1.toml.
+
+STEAM DECK OLED
+  Su pantalla va a 90 Hz y el juego a 60: así algunos fotogramas duran más que
+  otros. En el menú de acceso rápido (botón ...) > Rendimiento, pon el límite
+  de fotogramas en 60 para que la pantalla vaya a 60 Hz.
+
+AJUSTES INCLUIDOS (rb1.toml, editar con el juego cerrado)
+  resolution_scale = 1         resolución nativa
+  picture_height = 0           alto según la pantalla; 720 para 16:9 con franjas
+  match_display_refresh = true acompasar el juego con la pantalla
+  fullscreen = true
+  Lo elegido en Opciones > Pantalla (userdata/display.cfg) tiene prioridad
+  sobre este fichero; las opciones de lanzamiento, sobre los dos.
+  El idioma se elige solo; para fijar otro: user_language = 5 (español) en rb1.toml.
+
+BATALLA ONLINE (POR STEAM)
+  El menú «Batalla online» funciona con tu cuenta de Steam (en la Deck ya está
+  abierto). Las partidas van de jugador a jugador por la red de Steam.
+  - Partida de jugador > Crear partida: crea una sala y espera rival.
+  - Invitar a un amigo: con la sala creada, menú de Steam > Amigos > tu amigo >
+    Invitar a la partida. Los dos tienen que tener el juego ABIERTO antes.
+
+MEDIR EL RENDIMIENTO
+  rb1-medir.sh abre el juego y guarda las mediciones en logs/deck.csv.
+
+
+DRAGON BALL: RAGING BLAST - NATIVE STEAMOS VERSION (STEAM DECK) - {version}
+=========================================================================
+
+The game is NOT included: you need your own ISO of "Dragon Ball: Raging Blast"
+(Europe) for Xbox 360. In desktop mode: extract the .tar.gz to the internal
+drive, open RB1-SteamOS/rb1-launcher, choose the ISO, then add RB1-SteamOS/rb1.sh
+to Steam as a non-Steam game (without forcing a compatibility tool). An ISO left
+in the RB1-SteamOS folder is offered by itself, also in game mode. Updates are
+offered when the game opens ("Update now" with A, "Later" with B).

@@ -1,0 +1,34 @@
+# SDK checkout (upstream rexglue-sdk + patches/rexglue-sdk.patch) and the codegen tool.
+/thirdparty
+
+# Build outputs. generated/ is code recompiled from the game's XEX: never commit it.
+/rb1-recomp/out/
+/rb1-recomp/generated/
+
+# Game data comes from each player's own ISO.
+/rb1-recomp/assets
+*.iso
+*.xex
+*.afs
+*.wmv
+*.rbv
+*.xma
+
+# Player and run-time files.
+userdata/
+logs/
+captures/
+profiles/
+*.log
+*.csv
+!/rb1-recomp/tools/tests/*.csv
+
+# Archives and caches.
+*.zip
+*.rar
+*.7z
+*.tar.gz
+__pycache__/
+*.pyc
+.vs/
+.vscode/

@@ -114,6 +114,33 @@ Only the European Xbox 360 version is targeted by this project. Compatibility wi
 
 The project is not a standalone distribution of the original game. Users must provide the necessary game data from their own legally obtained copy. The repository is not intended to distribute the original game, its copyrighted assets, or unauthorized copies of the game files.
 
+## Download and installation
+
+1. Open the [Releases](https://github.com/LBFury/dbz4/releases) page and download the package for your system:
+
+   | System | Package |
+   | --- | --- |
+   | Windows 10/11 (64-bit) | `RB1-Windows-vX.Y.Z.zip` |
+   | Linux (64-bit) | `RB1-Linux-vX.Y.Z.tar.gz` |
+   | SteamOS / Steam Deck | `RB1-SteamOS-vX.Y.Z.tar.gz` |
+
+2. Extract it to a folder with about 4 GB of free space (on Linux, to a Linux file system such as ext4 or btrfs).
+3. Open **rb1-launcher** and choose your ISO image of the European Xbox 360 version (or drop it on the window). The launcher checks that it is the right game and prepares the game files from it in about a minute. An ISO left next to the game or in the Downloads folder is offered automatically, which also works in the game mode of the Steam Deck.
+4. Press **Play**. From then on the game can be opened directly (`rb1.exe` on Windows, `rb1.sh` on Linux and SteamOS). The ISO is no longer needed.
+
+Each package includes a `LEEME.txt` file (Spanish and English) with the details for its system, such as adding `rb1.sh` to Steam as a non-Steam game on the Steam Deck.
+
+| System | Requirements |
+| --- | --- |
+| Windows | 64-bit Windows 10 or 11, a graphics card with Direct3D 12. |
+| Linux / SteamOS | 64-bit, glibc 2.31 or later, Vulkan 1.1, a CPU with AVX2. |
+
+## Updates
+
+When the game opens, it asks GitHub for the latest release of this repository. If there is a newer version, a small window shows the version and a short summary of the changes, with **Update now** and **Later**. Updating closes the game, downloads the package for the same system, replaces the program files and opens the game again. The game files (`assets`), saves and options (`userdata`) and `rb1.toml` are kept.
+
+The check can be turned off with `check_for_updates = false` in `rb1.toml`.
+
 ## What is static recompilation?
 
 Static recompilation is a technique that translates machine instructions from an original target architecture into code that can run on a different architecture ahead of execution.
@@ -155,6 +182,48 @@ Potential areas for continued development and technical improvement include:
 - Extensibility and potential modding support.
 
 These are prospective development goals rather than guarantees of currently available functionality. Their implementation will depend on technical feasibility and the evolution of the project.
+
+## Building from source
+
+```
+dbz4/
+  patches/rexglue-sdk.patch   changes to ReXGlue SDK used by the port
+  rb1-recomp/                 the game project (CMake), the launcher and the release tools
+  tools/                      toolchain file for the Linux / SteamOS cross-build
+  thirdparty/                 (not in git) the SDK and the code generator
+```
+
+1. **SDK.** Clone [rexglue-sdk](https://github.com/rexglue/rexglue-sdk) at commit `f5337cd` into `thirdparty/rexglue-sdk-build`, with its submodules, and apply the patch:
+
+   ```
+   git clone https://github.com/rexglue/rexglue-sdk.git thirdparty/rexglue-sdk-build
+   cd thirdparty/rexglue-sdk-build
+   git checkout f5337cdc947ff6d4c4196737e2c807a48f2a1fc2
+   git submodule update --init --recursive
+   git apply ../../patches/rexglue-sdk.patch
+   ```
+
+2. **Code generator.** Extract the ReXGlue SDK 0.10.0 binaries for Windows into `thirdparty/rexglue-sdk-0.10.0-win-amd64`, so that `win-amd64/bin/rexglue.exe` exists there.
+3. **Tools.** LLVM-MinGW 20260826 (UCRT, x86_64), CMake 3.25 or later and Ninja. For Linux and SteamOS, also the sysroot of the Steam Runtime 3 "sniper" SDK. Put them in one folder (`llvm-mingw-20260826/`, `ninja/`, `steamrt-sniper/sysroot/`) and set the `RB1_TOOLS` environment variable to it. Python 3 is used by the pkg-config helper and the release script.
+4. **Game files.** Code generation reads `rb1-recomp/assets/default.xex`. Build the `rb1-launcher` target first (it doesn't need the game), copy it with its `afl` folder into `rb1-recomp/`, and open your ISO with it.
+5. **Build** from `rb1-recomp/`:
+
+   ```
+   cmake --preset win-amd64-release
+   cmake --build --preset win-amd64-release
+   cmake --preset linux-steamos-release
+   cmake --build --preset linux-steamos-release
+   ```
+
+6. **Packages.** `python tools/make_release.py --version X.Y.Z` writes the three packages and their SHA-256 sums to `rb1-recomp/out/releases`.
+
+The code generated from the game's executable (`rb1-recomp/generated`) and the game files are never committed.
+
+### Publishing a release
+
+Upload the three packages to a GitHub release tagged `vX.Y.Z` (for example with `gh release create`). The updater looks for assets named `RB1-Windows-vX.Y.Z.zip`, `RB1-Linux-vX.Y.Z.tar.gz` and `RB1-SteamOS-vX.Y.Z.tar.gz`, and the first lines of the release notes are shown in the update window.
+
+The patch modifies ReXGlue SDK, which keeps its own license (see its repository). The Steamworks headers included in the patch belong to Valve.
 
 ## Bug reports and contributions
 
